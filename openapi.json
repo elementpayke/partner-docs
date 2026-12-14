@@ -2011,7 +2011,7 @@
           "partner"
         ],
         "summary": "Create a partner order quote",
-        "description": "Create a binding quote for a fiat \u2194 crypto order.",
+        "description": "Create a binding quote for a fiat \u2194 crypto order. Ledger FX orders (EUR/USD/GBP \u2194 USDC via payment_method.entity_id and payment_method.account_id; quote ids start with ep_iban_) require customer_id bound to that entity and destination account. Quote and accept pre-check source balance (422 insufficient_balance).",
         "operationId": "partner_order_quote_partner_orders_quote_post",
         "requestBody": {
           "content": {
@@ -2118,6 +2118,47 @@
                       "network_id": "REPLACE_FROM_CATALOG"
                     },
                     "wallet_address": "0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe"
+                  }
+                },
+                "ledger_fx_onramp": {
+                  "summary": "Ledger FX OnRamp \u2014 EUR \u2192 USDC",
+                  "description": "Requires customer_id, payment_method.entity_id, and payment_method.account_id.",
+                  "value": {
+                    "order_type": "OnRamp",
+                    "currency": "EUR",
+                    "local_amount": 100,
+                    "customer_id": "pcus_a1b2c3d4e5f6",
+                    "asset": {
+                      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bdA02913",
+                      "currency": "USDC",
+                      "network": "BASE"
+                    },
+                    "payment_method": {
+                      "entity_id": 12,
+                      "account_id": 18
+                    },
+                    "wallet_address": "0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe"
+                  }
+                },
+                "ledger_fx_offramp": {
+                  "summary": "Ledger FX OffRamp \u2014 USDC \u2192 EUR",
+                  "description": "Requires customer_id; may include destination_account_id.",
+                  "value": {
+                    "order_type": "OffRamp",
+                    "currency": "EUR",
+                    "crypto_amount": 50,
+                    "customer_id": "pcus_a1b2c3d4e5f6",
+                    "asset": {
+                      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bdA02913",
+                      "currency": "USDC",
+                      "network": "BASE"
+                    },
+                    "payment_method": {
+                      "entity_id": 12,
+                      "account_id": 18
+                    },
+                    "destination_account_id": 21,
+                    "refund_address": "0x3333333333333333333333333333333333333333"
                   }
                 }
               },
@@ -2246,6 +2287,33 @@
                       "rail": "local_fiat"
                     }
                   }
+                },
+                "examples": {
+                  "customer_id_required": {
+                    "summary": "Ledger FX missing customer_id",
+                    "value": {
+                      "status": "error",
+                      "message": "customer_id is required for ledger FX orders",
+                      "data": {
+                        "code": "customer_id_required",
+                        "field": "customer_id"
+                      }
+                    }
+                  },
+                  "insufficient_balance": {
+                    "summary": "Ledger FX insufficient source balance",
+                    "value": {
+                      "status": "error",
+                      "message": "Insufficient balance",
+                      "data": {
+                        "code": "insufficient_balance",
+                        "available": "1.00",
+                        "amount": "100.00",
+                        "currency": "EUR",
+                        "required": "100.00"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -2271,6 +2339,35 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Entity or account not linked for ledger FX",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "entity_not_linked_to_customer": {
+                    "summary": "Entity not linked to customer",
+                    "value": {
+                      "status": "error",
+                      "message": "Entity is not linked to this customer",
+                      "data": {
+                        "code": "entity_not_linked_to_customer"
+                      }
+                    }
+                  },
+                  "account_not_linked_to_entity": {
+                    "summary": "Account not linked to entity",
+                    "value": {
+                      "status": "error",
+                      "message": "Account is not linked to this entity",
+                      "data": {
+                        "code": "account_not_linked_to_entity"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2279,7 +2376,7 @@
           }
         ],
         "x-mint": {
-          "content": "Create a binding quote for a fiat \u2194 crypto order.\n\n<Steps>\n  <Step title=\"Create quote\">\n    `POST` with corridor, customer, and payment method details.\n  </Step>\n  <Step title=\"Show pricing\">\n    Display returned amounts to the user.\n  </Step>\n  <Step title=\"Accept\">\n    [`POST /partner/orders/{quote_id}/accept`](/partner/orders/{quote_id}/accept) when the user confirms.\n  </Step>\n  <Step title=\"Show payment instructions\">\n    OnRamp: display `data.accepted.payment_instructions` when present (e.g. `payment_link` or momo details).\n  </Step>\n</Steps>\n\n### Customer identity\nUse **one** of:\n\n- **`customer_id`** (`pcus_*` from an **approved** [customer vault](/customers/quickstart) case) \u2014 recommended for new integrations\n- **Inline `customer`** \u2014 still supported; pick **KE OnRamp \u2014 inline customer** in Try it or fill the `customer` object\n\nDo not send both. Corridor-specific inline shapes: [Sandbox test payloads](/sandbox/test-payloads).\n\n<Note>\nTry it omits legacy top-level fields (`provider`, `channel_id`, `destination`, `rail`, \u2026). Omit `provider` on live calls too \u2014 Element Pay auto-routes by corridor.\n</Note>\n\n### Discovery before quote\n- [`GET /partner/catalog`](/partner/catalog) or [`GET /partner/payment-methods`](/partner/payment-methods) \u2192 rails for the corridor\n- [`GET /partner/catalog?order_type=OnRamp`](/partner/catalog) or `OffRamp` \u2192 `providers[].id` for momo/bank\n- [`GET /partner/order-requirements`](/partner/order-requirements) \u2192 exact field names (`network_id` required for momo/bank)\n- [`GET /partner/banks`](/partner/banks) \u2192 bank institution UUIDs where applicable\n\n### Payment method by rail\n**`mobile_money`**\n- `payment_method.type=mobile_money`\n- `payment_method.phone_number` (E.164)\n- `payment_method.network_id` (UUID from catalog `providers[].id`)\n\n**`bank`**\n- `payment_method.type=bank`\n- `account_number`, `account_name`\n- `payment_method.network_id` (from [`GET /partner/banks`](/partner/banks) or catalog)\n\n### Quote IDs\n- OnRamp: `yc_receive_<id>`\n- OffRamp: `yc_send_<id>`\n\nThe quote expires at `data.expires_at`.",
+          "content": "Create a binding quote for a fiat \u2194 crypto order.\n\n<Steps>\n  <Step title=\"Create quote\">\n    `POST` with corridor, customer, and payment method details.\n  </Step>\n  <Step title=\"Show pricing\">\n    Display returned amounts to the user.\n  </Step>\n  <Step title=\"Accept\">\n    [`POST /partner/orders/{quote_id}/accept`](/partner/orders/{quote_id}/accept) when the user confirms.\n  </Step>\n  <Step title=\"Show payment instructions\">\n    OnRamp: display `data.accepted.payment_instructions` when present (e.g. `payment_link` or momo details).\n  </Step>\n</Steps>\n\n### Customer identity\nUse **one** of:\n\n- **`customer_id`** (`pcus_*` from an **approved** [customer vault](/customers/quickstart) case) \u2014 recommended for new integrations\n- **Inline `customer`** \u2014 still supported; pick **KE OnRamp \u2014 inline customer** in Try it or fill the `customer` object\n\nDo not send both. Corridor-specific inline shapes: [Sandbox test payloads](/sandbox/test-payloads).\n\n<Note>\nTry it omits legacy top-level fields (`provider`, `channel_id`, `destination`, `rail`, \u2026). Omit `provider` on live calls too \u2014 Element Pay auto-routes by corridor.\n</Note>\n\n### Discovery before quote\n- [`GET /partner/catalog`](/partner/catalog) or [`GET /partner/payment-methods`](/partner/payment-methods) \u2192 rails for the corridor\n- [`GET /partner/catalog?order_type=OnRamp`](/partner/catalog) or `OffRamp` \u2192 `providers[].id` for momo/bank\n- [`GET /partner/order-requirements`](/partner/order-requirements) \u2192 exact field names (`network_id` required for momo/bank)\n- [`GET /partner/banks`](/partner/banks) \u2192 bank institution UUIDs where applicable\n\n### Payment method by rail\n**`mobile_money`**\n- `payment_method.type=mobile_money`\n- `payment_method.phone_number` (E.164)\n- `payment_method.network_id` (UUID from catalog `providers[].id`)\n\n**`bank`**\n- `payment_method.type=bank`\n- `account_number`, `account_name`\n- `payment_method.network_id` (from [`GET /partner/banks`](/partner/banks) or catalog)\n\n### Quote IDs\n- OnRamp: `yc_receive_<id>`\n- OffRamp: `yc_send_<id>`\n\nThe quote expires at `data.expires_at`.\n\n### Ledger FX\nLedger FX (EUR/USD/GBP \u2194 USDC via `payment_method.entity_id` / `account_id`) requires `customer_id`. See [Quote and accept](/orders/quote-and-accept#ledger-fx-orders-eurusdgbp--usdc).\n",
           "playground": {
             "expand": false
           }
@@ -2411,7 +2508,7 @@
           "partner"
         ],
         "summary": "Accept a partner order quote",
-        "description": "Accept a previously created quote and create the local order. When Console **Signed accepts** is on for the API key, send ``signed_accept.signature`` over the quote ``signing.typed_data`` instead of an empty body.",
+        "description": "Accept a previously created quote and create the local order. When Console **Signed accepts** is on for the API key, send ``signed_accept.signature`` over the quote ``signing.typed_data`` instead of an empty body. Ledger FX accept re-checks the customer binding stored on the quote (409 quote_missing_customer if missing) and re-checks source balance.",
         "operationId": "partner_order_accept_partner_orders__quote_id__accept_post",
         "security": [
           {
@@ -2543,6 +2640,16 @@
                       "message": "Quote request failed",
                       "data": null
                     }
+                  },
+                  "quote_missing_customer": {
+                    "summary": "Ledger FX quote missing customer binding",
+                    "value": {
+                      "status": "error",
+                      "message": "Quote is missing customer binding",
+                      "data": {
+                        "code": "quote_missing_customer"
+                      }
+                    }
                   }
                 },
                 "example": {
@@ -2608,6 +2715,22 @@
                   "message": "Missing requirements for selected route",
                   "data": {
                     "field": "order_type"
+                  }
+                },
+                "examples": {
+                  "insufficient_balance": {
+                    "summary": "Ledger FX insufficient source balance",
+                    "value": {
+                      "status": "error",
+                      "message": "Insufficient balance",
+                      "data": {
+                        "code": "insufficient_balance",
+                        "available": "1.00",
+                        "amount": "100.00",
+                        "currency": "EUR",
+                        "required": "100.00"
+                      }
+                    }
                   }
                 }
               }
@@ -7054,7 +7177,18 @@
               },
               "example": {
                 "preview_token": "<from preview response>",
-                "idempotency_key": "book-aly-kh-2026-08-22-001"
+                "idempotency_key": "book-aly-kh-2026-08-22-001",
+                "narration": "Monthly treasury rebalance"
+              },
+              "examples": {
+                "with_narration": {
+                  "summary": "Confirm with narration",
+                  "value": {
+                    "preview_token": "<from preview response>",
+                    "idempotency_key": "book-aly-kh-2026-08-22-001",
+                    "narration": "Monthly treasury rebalance"
+                  }
+                }
               }
             }
           }
@@ -7098,7 +7232,8 @@
                     "fee": "0.00",
                     "receive_amount": "10.50",
                     "fee_status": "final",
-                    "created_at": "2026-07-30T12:00:00+00:00"
+                    "created_at": "2026-07-30T12:00:00+00:00",
+                    "warnings": []
                   }
                 },
                 "examples": {
@@ -7117,7 +7252,30 @@
                         "fee": "0.00",
                         "receive_amount": "10.50",
                         "fee_status": "final",
-                        "created_at": "2026-07-30T12:00:00+00:00"
+                        "created_at": "2026-07-30T12:00:00+00:00",
+                        "warnings": []
+                      }
+                    }
+                  },
+                  "narration_omitted": {
+                    "summary": "Default narration + warning",
+                    "value": {
+                      "status": "success",
+                      "message": "Book transfer submitted",
+                      "data": {
+                        "id": "01KYPXBOOKTRANSFER0000000001",
+                        "status": "completed",
+                        "from_account_id": 21,
+                        "to_account_id": 31,
+                        "currency": "EUR",
+                        "amount": "10.50",
+                        "fee": "0.00",
+                        "receive_amount": "10.50",
+                        "fee_status": "final",
+                        "created_at": "2026-07-30T12:00:00+00:00",
+                        "warnings": [
+                          "narration was not provided; a default description was used. narration will be required after a cutoff date to be announced."
+                        ]
                       }
                     }
                   }
@@ -7395,11 +7553,25 @@
                   "data": {
                     "field": "country"
                   }
+                },
+                "examples": {
+                  "narration_invalid": {
+                    "summary": "Invalid narration",
+                    "value": {
+                      "status": "error",
+                      "message": "narration is invalid",
+                      "data": {
+                        "code": "narration_invalid",
+                        "field": "narration"
+                      }
+                    }
+                  }
                 }
               }
             }
           }
-        }
+        },
+        "description": "Confirm a same-currency fiat book-transfer. Optional `narration` (required from 13 January 2027); response always includes `data.warnings`."
       }
     },
     "/partner/customers/{customer_id}/accounts/{account_id}/conversions/preview": {
@@ -8991,7 +9163,7 @@
               }
             ],
             "title": "Payment Method",
-            "description": "Provider-neutral fiat rail. For ``type: mobile_money`` use ``phone_number`` (MSISDN) and ``network_id`` (institution UUID from catalog ``providers[].id``). For ``type: bank`` use ``account_number``, ``account_name``, and ``network_id`` (UUID from ``GET /banks`` or catalog). Do not use top-level legacy fields."
+            "description": "Provider-neutral fiat rail. For ``type: mobile_money`` use ``phone_number`` (MSISDN) and ``network_id`` (institution UUID from catalog ``providers[].id``). For ``type: bank`` use ``account_number``, ``account_name``, and ``network_id`` (UUID from ``GET /banks`` or catalog). Do not use top-level legacy fields. Ledger FX uses entity_id and account_id instead of retail momo/bank fields."
           },
           "recipient": {
             "anyOf": [
@@ -9104,7 +9276,7 @@
           "order_type"
         ],
         "title": "PartnerOrderQuoteRequest",
-        "description": "Generic partner quote request for the `quote -> accept -> webhook` flow. `provider` is optional. When omitted, the partner order router selects the route from country, currency, order type, payment method, asset, and amount. New partner integrations should use the canonical `asset`, `customer`, and `payment_method` blocks. For local fiat rail momo/bank, ``payment_method.network_id`` is required (catalog or ``GET /banks``). For mobile money MSISDN, use ``payment_method.phone_number`` only \u2014 do not fall back to ``customer.phone``. Legacy provider-specific blocks (``destination``, etc.) are still accepted and mapped to the canonical request fields.",
+        "description": "Generic partner quote request for the `quote -> accept -> webhook` flow. `provider` is optional. When omitted, the partner order router selects the route from country, currency, order type, payment method, asset, and amount. New partner integrations should use the canonical `asset`, `customer`, and `payment_method` blocks. For local fiat rail momo/bank, ``payment_method.network_id`` is required (catalog or ``GET /banks``). For mobile money MSISDN, use ``payment_method.phone_number`` only \u2014 do not fall back to ``customer.phone``. Legacy provider-specific blocks (``destination``, etc.) are still accepted and mapped to the canonical request fields. Ledger FX requires customer_id bound to payment_method.entity_id / accounts.",
         "examples": [
           {
             "asset": {
@@ -9737,7 +9909,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "Approved vault customer id (pcus_*). Use this **or** inline `customer`, not both.",
+            "description": "Approved vault customer id (pcus_*). Use this **or** inline `customer`, not both. Required for ledger FX orders (payment_method.entity_id / account_id).",
             "example": "pcus_a1b2c3d4e5f6"
           },
           "customer": {
@@ -9814,7 +9986,7 @@
           },
           "payment_method": {
             "type": "object",
-            "description": "Fiat rail. mobile_money: phone_number + network_id. bank: account_number, account_name, network_id.",
+            "description": "Fiat rail. mobile_money: phone_number + network_id. bank: account_number, account_name, network_id. Ledger FX uses entity_id and account_id instead of retail momo/bank fields.",
             "properties": {
               "type": {
                 "type": "string",
@@ -9859,7 +10031,7 @@
           }
         },
         "title": "PartnerOrderQuoteRequestTryIt",
-        "description": "Quote body for Mintlify Try it. Includes customer_id **or** inline customer, asset, payment_method, and redirect_url (CI/ZA OnRamp). Not shown here (still accepted on live API if needed): provider, channel_id, channel_type, sequence_id, destination, source, sender, recipient, rail, token top-level alias, crypto_currency/crypto_network hints.",
+        "description": "Quote body for Mintlify Try it. Includes customer_id **or** inline customer, asset, payment_method, and redirect_url (CI/ZA OnRamp). Not shown here (still accepted on live API if needed): provider, channel_id, channel_type, sequence_id, destination, source, sender, recipient, rail, token top-level alias, crypto_currency/crypto_network hints. Ledger FX requires customer_id bound to payment_method.entity_id / accounts.",
         "example": {
           "order_type": "OnRamp",
           "currency": "KES",
@@ -10989,6 +11161,47 @@
           "data": {
             "$ref": "#/components/schemas/PartnerCustomerDocumentDeleteData"
           }
+        }
+      },
+      "PartnerEntityBookTransferConfirmRequest": {
+        "type": "object",
+        "required": [
+          "preview_token",
+          "idempotency_key"
+        ],
+        "title": "PartnerEntityBookTransferConfirmRequest",
+        "description": "Confirm a previewed book-transfer using the signed preview token.",
+        "properties": {
+          "preview_token": {
+            "type": "string",
+            "minLength": 16,
+            "title": "Preview Token",
+            "description": "Token from book-transfers/preview"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "title": "Idempotency Key",
+            "description": "Partner-stable id; forwarded as upstream unique_reference"
+          },
+          "narration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration",
+            "description": "Optional transfer description (1\u2013128 chars after trim/clean). When omitted, a default \"Transfer between own accounts, {source} to {destination}\" is used and `warnings` is returned. Required from 13 January 2027."
+          }
+        },
+        "example": {
+          "preview_token": "preview_token_from_book_transfer_preview",
+          "idempotency_key": "book-2026-07-30-001",
+          "narration": "Monthly treasury rebalance"
         }
       }
     },

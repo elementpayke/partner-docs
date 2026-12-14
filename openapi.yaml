@@ -1421,7 +1421,7 @@ paths:
       tags:
       - partner
       summary: Create a partner order quote
-      description: Create a binding quote for a fiat ↔ crypto order.
+      description: Create a binding quote for a fiat ↔ crypto order. Ledger FX orders (EUR/USD/GBP ↔ USDC via payment_method.entity_id and payment_method.account_id; quote ids start with ep_iban_) require customer_id bound to that entity and destination account. Quote and accept pre-check source balance (422 insufficient_balance).
       operationId: partner_order_quote_partner_orders_quote_post
       requestBody:
         content:
@@ -1514,6 +1514,39 @@ paths:
                     phone_number: '+2251111111111'
                     network_id: REPLACE_FROM_CATALOG
                   wallet_address: '0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'
+              ledger_fx_onramp:
+                summary: Ledger FX OnRamp — EUR → USDC
+                description: Requires customer_id, payment_method.entity_id, and payment_method.account_id.
+                value:
+                  order_type: OnRamp
+                  currency: EUR
+                  local_amount: 100
+                  customer_id: pcus_a1b2c3d4e5f6
+                  asset:
+                    token: '0x833589fcd6edb6e08f4c7c32d4f71b54bdA02913'
+                    currency: USDC
+                    network: BASE
+                  payment_method:
+                    entity_id: 12
+                    account_id: 18
+                  wallet_address: '0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'
+              ledger_fx_offramp:
+                summary: Ledger FX OffRamp — USDC → EUR
+                description: Requires customer_id; may include destination_account_id.
+                value:
+                  order_type: OffRamp
+                  currency: EUR
+                  crypto_amount: 50
+                  customer_id: pcus_a1b2c3d4e5f6
+                  asset:
+                    token: '0x833589fcd6edb6e08f4c7c32d4f71b54bdA02913'
+                    currency: USDC
+                    network: BASE
+                  payment_method:
+                    entity_id: 12
+                    account_id: 18
+                  destination_account_id: 21
+                  refund_address: '0x3333333333333333333333333333333333333333'
             example:
               order_type: OnRamp
               currency: KES
@@ -1593,6 +1626,25 @@ paths:
                     mode: override
                     reason: 'Provider override requested: rail.'
                     rail: native
+        '403':
+          description: Entity or account not linked for ledger FX
+          content:
+            application/json:
+              examples:
+                entity_not_linked_to_customer:
+                  summary: Entity not linked to customer
+                  value:
+                    status: error
+                    message: Entity is not linked to this customer
+                    data:
+                      code: entity_not_linked_to_customer
+                account_not_linked_to_entity:
+                  summary: Account not linked to entity
+                  value:
+                    status: error
+                    message: Account is not linked to this entity
+                    data:
+                      code: account_not_linked_to_entity
         '422':
           description: Validation error
           content:
@@ -1611,6 +1663,26 @@ paths:
                     mode: auto
                     reason: Selected rail for KE KES OnRamp.
                     rail: local_fiat
+              examples:
+                customer_id_required:
+                  summary: Ledger FX missing customer_id
+                  value:
+                    status: error
+                    message: customer_id is required for ledger FX orders
+                    data:
+                      code: customer_id_required
+                      field: customer_id
+                insufficient_balance:
+                  summary: Ledger FX insufficient source balance
+                  value:
+                    status: error
+                    message: Insufficient balance
+                    data:
+                      code: insufficient_balance
+                      available: '1.00'
+                      amount: '100.00'
+                      currency: EUR
+                      required: '100.00'
         '502':
           description: Provider rejected request or upstream unavailable
           content:
@@ -1681,6 +1753,9 @@ paths:
           - OffRamp: `yc_send_<id>`
 
           The quote expires at `data.expires_at`.
+
+          ### Ledger FX
+          Ledger FX (EUR/USD/GBP ↔ USDC via `payment_method.entity_id` / `account_id`) requires `customer_id`. See [Quote and accept](/orders/quote-and-accept#ledger-fx-orders-eurusdgbp--usdc).
         playground:
           expand: false
   /partner/orders/{order_id}:
@@ -1770,7 +1845,7 @@ paths:
       tags:
       - partner
       summary: Accept a partner order quote
-      description: Accept a previously created quote and create the local order. When Console **Signed accepts** is on for the API key, send ``signed_accept.signature`` over the quote ``signing.typed_data`` instead of an empty body.
+      description: Accept a previously created quote and create the local order. When Console **Signed accepts** is on for the API key, send ``signed_accept.signature`` over the quote ``signing.typed_data`` instead of an empty body. Ledger FX accept re-checks the customer binding stored on the quote (409 quote_missing_customer if missing) and re-checks source balance.
       operationId: partner_order_accept_partner_orders__quote_id__accept_post
       security:
       - APIKeyHeader: []
@@ -1862,6 +1937,13 @@ paths:
                     status: error
                     message: Quote request failed
                     data: null
+                quote_missing_customer:
+                  summary: Ledger FX quote missing customer binding
+                  value:
+                    status: error
+                    message: Quote is missing customer binding
+                    data:
+                      code: quote_missing_customer
               example:
                 status: error
                 message: Quote request failed
@@ -1906,6 +1988,18 @@ paths:
                 message: Missing requirements for selected route
                 data:
                   field: order_type
+              examples:
+                insufficient_balance:
+                  summary: Ledger FX insufficient source balance
+                  value:
+                    status: error
+                    message: Insufficient balance
+                    data:
+                      code: insufficient_balance
+                      available: '1.00'
+                      amount: '100.00'
+                      currency: EUR
+                      required: '100.00'
       x-mint:
         content: |-
           Accept a previously created quote and create the local order.
@@ -4990,6 +5084,7 @@ paths:
       tags:
       - partner-customer-transfers
       summary: Confirm a fiat book-transfer for a ready customer account
+      description: Confirm a same-currency fiat book-transfer. Optional `narration` (required from 13 January 2027); response always includes `data.warnings`.
       operationId: partner_customer_confirm_book_transfer_partner_customers__customer_id__accounts__account_id__book_transfers_post
       security:
       - APIKeyHeader: []
@@ -5027,6 +5122,14 @@ paths:
             example:
               preview_token: <from preview response>
               idempotency_key: book-aly-kh-2026-08-22-001
+              narration: Monthly treasury rebalance
+            examples:
+              with_narration:
+                summary: Confirm with narration
+                value:
+                  preview_token: <from preview response>
+                  idempotency_key: book-aly-kh-2026-08-22-001
+                  narration: Monthly treasury rebalance
       responses:
         '201':
           description: Same-currency fiat book-transfer submitted
@@ -5060,6 +5163,7 @@ paths:
                   receive_amount: '10.50'
                   fee_status: final
                   created_at: '2026-07-30T12:00:00+00:00'
+                  warnings: []
               examples:
                 submitted:
                   summary: Book transfer submitted
@@ -5077,6 +5181,25 @@ paths:
                       receive_amount: '10.50'
                       fee_status: final
                       created_at: '2026-07-30T12:00:00+00:00'
+                      warnings: []
+                narration_omitted:
+                  summary: Default narration + warning
+                  value:
+                    status: success
+                    message: Book transfer submitted
+                    data:
+                      id: 01KYPXBOOKTRANSFER0000000001
+                      status: completed
+                      from_account_id: 21
+                      to_account_id: 31
+                      currency: EUR
+                      amount: '10.50'
+                      fee: '0.00'
+                      receive_amount: '10.50'
+                      fee_status: final
+                      created_at: '2026-07-30T12:00:00+00:00'
+                      warnings:
+                      - narration was not provided; a default description was used. narration will be required after a cutoff date to be announced.
         '409':
           description: Idempotent replay conflict while confirm is in progress
           content:
@@ -5255,9 +5378,19 @@ paths:
                     - 'null'
               example:
                 status: error
-                message: Validation error
+                message: narration is invalid
                 data:
-                  field: country
+                  code: narration_invalid
+                  field: narration
+              examples:
+                narration_invalid:
+                  summary: Invalid narration
+                  value:
+                    status: error
+                    message: narration is invalid
+                    data:
+                      code: narration_invalid
+                      field: narration
   /partner/customers/{customer_id}/accounts/{account_id}/conversions/preview:
     post:
       tags:
@@ -6477,7 +6610,7 @@ components:
       - order_type
       title: PartnerOrderQuoteRequest
       description: |-
-        Generic partner quote request for the `quote -> accept -> webhook` flow. `provider` is optional. When omitted, the partner order router selects the route from country, currency, order type, payment method, asset, and amount. New partner integrations should use the canonical `asset`, `customer`, and `payment_method` blocks. For local fiat rail momo/bank, ``payment_method.network_id`` is required (catalog or ``GET /banks``). For mobile money MSISDN, use ``payment_method.phone_number`` only — do not fall back to ``customer.phone``. Legacy provider-specific blocks (``destination``, etc.) are still accepted and mapped to the canonical request fields.
+        Generic partner quote request for the `quote -> accept -> webhook` flow. `provider` is optional. When omitted, the partner order router selects the route from country, currency, order type, payment method, asset, and amount. New partner integrations should use the canonical `asset`, `customer`, and `payment_method` blocks. For local fiat rail momo/bank, ``payment_method.network_id`` is required (catalog or ``GET /banks``). For mobile money MSISDN, use ``payment_method.phone_number`` only — do not fall back to ``customer.phone``. Legacy provider-specific blocks (``destination``, etc.) are still accepted and mapped to the canonical request fields. Ledger FX requires ``customer_id`` bound to ``payment_method.entity_id`` / accounts.
       examples:
       - asset:
           currency: USDC
@@ -6956,6 +7089,35 @@ components:
       example:
         asset_type: fiat
         currency: EUR
+    PartnerEntityBookTransferConfirmRequest:
+      type: object
+      required:
+      - preview_token
+      - idempotency_key
+      title: PartnerEntityBookTransferConfirmRequest
+      description: Confirm a previewed book-transfer using the signed preview token.
+      properties:
+        preview_token:
+          type: string
+          minLength: 16
+          title: Preview Token
+          description: Token from book-transfers/preview
+        idempotency_key:
+          type: string
+          minLength: 8
+          maxLength: 64
+          title: Idempotency Key
+          description: Partner-stable id; forwarded as upstream unique_reference
+        narration:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Narration
+          description: Optional transfer description (1–128 chars after trim/clean). When omitted, a default "Transfer between own accounts, {source} to {destination}" is used and `warnings` is returned. Required from 13 January 2027.
+      example:
+        preview_token: preview_token_from_book_transfer_preview
+        idempotency_key: book-2026-07-30-001
+        narration: Monthly treasury rebalance
     PartnerEntitySendPreviewRequest:
       properties:
         to_address:
@@ -7040,7 +7202,7 @@ components:
           example: 20
         customer_id:
           type: string
-          description: Approved vault customer id (pcus_*). Use this **or** inline `customer`, not both.
+          description: Approved vault customer id (pcus_*). Required for ledger FX orders (payment_method.entity_id / account_id). Use this **or** inline `customer`, not both.
           example: pcus_a1b2c3d4e5f6
         customer:
           type: object

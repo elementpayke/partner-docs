@@ -241,6 +241,7 @@ Account webhooks: `account.opened`, `account.ready`, `account.credited`, `accoun
 9. Reusing OffRamp crypto deposit addresses across orders (per-order in production)
 10. Empty-body accept when Console **Signed accepts** is on → use `orders/signed-accepts.mdx`
 11. Forging EIP-712 `typed_data` or reusing the register signature on accept
+12. Ledger FX quotes (`payment_method.entity_id` + `payment_method.account_id`, EUR/USD/GBP ↔ USDC) without `customer_id` bound to that entity → `422` `customer_id_required` / `403` link errors — see [`orders/quote-and-accept.mdx`](../orders/quote-and-accept.mdx#ledger-fx-orders-eurusdgbp--usdc)
 
 ## OpenAPI path map
 

@@ -42,7 +42,8 @@
               "orders/signed-accepts",
               "authentication",
               "webhooks",
-              "errors"
+              "errors",
+              "changelog"
             ]
           },
           {

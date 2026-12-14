@@ -41,7 +41,7 @@ For **Côte d’Ivoire** and **South Africa** OnRamp, include **`redirect_url`**
 - `payment_method.type`: `bank`
 - `payment_method.network_id`: from `GET /partner/payment-methods` `methods[].networks[]` or catalog `payment_methods.bank.providers[].id` (preferred for African local fiat, especially NG)
 - `account_number`, `account_name` required
-- Skip ids that look like deposit-account ledger rails (e.g. codes/labels such as `NGN_ACCOUNT_USDC` / “NGN account to USDC”) — those need `entity_id` + `account_id`, not retail bank transfer
+- Skip ids that look like deposit-account ledger rails (e.g. codes/labels such as `NGN_ACCOUNT_USDC` / “NGN account to USDC”) — those need `entity_id` + `account_id` **and** `customer_id` on quote, not retail bank transfer. See [Ledger FX orders](/orders/quote-and-accept#ledger-fx-orders-eurusdgbp--usdc)
 
 ## Customer type (retail vs institution)
 
