@@ -73,7 +73,7 @@ Same banking gate (`deposit_account=ready`). Same-currency fiat → fiat under o
 | Method | Path | Notes |
 |--------|------|-------|
 | `POST` | `/partner/customers/{customer_id}/accounts/{account_id}/book-transfers/preview` | `to_account_id`, `amount` → `preview_token` |
-| `POST` | `/partner/customers/{customer_id}/accounts/{account_id}/book-transfers` | Confirm + `idempotency_key` |
+| `POST` | `/partner/customers/{customer_id}/accounts/{account_id}/book-transfers` | Confirm + `idempotency_key`; optional `narration` (required from 13 January 2027); response includes `warnings` |
 
 Guide: [Book transfers](/customers/book-transfers). Legacy: `/partner/entities/…/book-transfers` (do not adopt).
 

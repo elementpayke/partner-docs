@@ -18,6 +18,7 @@ HTTP status codes follow REST conventions. **`message`** is safe to show integra
 |--------|---------|--------|
 | `400` | Malformed request | Fix payload |
 | `401` | Missing or invalid `X-API-Key` | Fix auth |
+| `403` | Not allowed for this customer or account | Fix `customer_id` / entity / account binding |
 | `422` | Validation — missing/invalid fields | Fix payload; see `data.field` |
 | `409` | Quote already accepted or conflict | Use new quote or fetch order |
 | `410` | Quote expired | Create a new quote |
@@ -80,6 +81,23 @@ Quote validation often returns:
 | Quote TTL passed | `410` | `POST /partner/orders/quote` again |
 | Accept after accept | `409` | Idempotent — use returned `order_id` |
 | Amount below corridor minimum | `422` | Check `providers[].min_amount` in catalog |
+
+## Ledger FX errors
+
+Ledger FX = orders that convert **EUR / USD / GBP ↔ USDC** with `payment_method.entity_id` and `payment_method.account_id` (quote ids start with `ep_iban_`). See [Ledger FX orders](/orders/quote-and-accept#ledger-fx-orders-eurusdgbp--usdc).
+
+| Status | `data.code` | Message | Action |
+|--------|-------------|---------|--------|
+| `422` | `customer_id_required` | `customer_id is required for ledger FX orders` | Send vault `customer_id` on quote (`data.field`: `customer_id`) |
+| `403` | `entity_not_linked_to_customer` | `Entity is not linked to this customer` | Use an `entity_id` owned by that `customer_id` |
+| `403` | `account_not_linked_to_entity` | `Account is not linked to this entity` | Use a destination account owned by that entity |
+| `409` | `quote_missing_customer` | `Quote is missing customer binding` | On accept of a pre-binding ledger FX quote — create a new quote with `customer_id` |
+| `422` | `insufficient_balance` | `Insufficient balance` | Fund source or lower amount. `data` includes `available`, `amount`, `currency`, `required` (`fee` only when a fee applies) |
+| `404` | — | `Customer not found` | Unknown `customer_id` |
+
+Accept request body is unchanged. Other corridors are unchanged.
+
+Book-transfer confirm accepts optional `narration` until **13 January 2027** (then required). See [Book transfers](/customers/book-transfers#narration).
 
 ## Support
 

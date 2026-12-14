@@ -212,6 +212,71 @@ Missing or invalid `redirect_url` returns **422** with `data.field: redirect_url
 
 Field hints per corridor: `GET /partner/order-requirements`. Copy-paste payloads: [Sandbox test payloads](/sandbox/test-payloads).
 
+## Ledger FX orders (EUR/USD/GBP ↔ USDC)
+
+Ledger FX converts between **EUR / USD / GBP** and **USDC** using deposit-account rails: `payment_method.entity_id` + `payment_method.account_id` (quote ids start with `ep_iban_`). These quotes **require** `customer_id` — the vault customer that owns the entity and the credited destination account. Other corridors are unchanged.
+
+Accept is unchanged (`POST /partner/orders/{quote_id}/accept` with `{}`, or signed accept when enabled). Accept re-checks the customer binding stored on the quote. An older ledger FX quote created without that binding returns **409** `quote_missing_customer` — request a new quote with `customer_id`.
+
+Quote and accept also pre-check the **source account balance**. Not enough → **422** `insufficient_balance` with `available`, `amount`, `currency`, `required` (`fee` only when a fee applies).
+
+The ledger description recorded for a conversion is `FX conversion {FROM} to {TO}` (for example `FX conversion EUR to USDC`).
+
+### OnRamp quote (fiat → USDC)
+
+```bash
+export CUSTOMER_ID="pcus_…"
+export ENTITY_ID=12
+export ACCOUNT_ID=18
+
+curl -sS -X POST "$BASE/partner/orders/quote" \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "order_type": "OnRamp",
+    "currency": "EUR",
+    "local_amount": 100,
+    "customer_id": "'"$CUSTOMER_ID"'",
+    "asset": {
+      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bdA02913",
+      "currency": "USDC",
+      "network": "BASE"
+    },
+    "payment_method": {
+      "entity_id": '"$ENTITY_ID"',
+      "account_id": '"$ACCOUNT_ID"'
+    },
+    "wallet_address": "0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe"
+  }' | jq '.'
+```
+
+### OffRamp quote (USDC → fiat)
+
+```bash
+curl -sS -X POST "$BASE/partner/orders/quote" \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "order_type": "OffRamp",
+    "currency": "EUR",
+    "crypto_amount": 50,
+    "customer_id": "'"$CUSTOMER_ID"'",
+    "asset": {
+      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bdA02913",
+      "currency": "USDC",
+      "network": "BASE"
+    },
+    "payment_method": {
+      "entity_id": '"$ENTITY_ID"',
+      "account_id": '"$ACCOUNT_ID"'
+    },
+    "destination_account_id": 21,
+    "refund_address": "0x3333333333333333333333333333333333333333"
+  }' | jq '.'
+```
+
+Use account and entity ids returned under **your** API key for that `customer_id`. Full error table: [Ledger FX errors](/errors#ledger-fx-errors).
+
 ## Common quote errors
 
 | Situation | Status | Fix |
@@ -221,6 +286,11 @@ Field hints per corridor: `GET /partner/order-requirements`. Copy-paste payloads
 | Quote expired | `410` on accept | New quote |
 | Invalid MoMo phone | `422` `field: payment_method.phone_number` | E.164 + corridor dial / national length (see [Errors](/errors)) |
 | Wrong sandbox phone | order fails later | [Sandbox success & failure](/sandbox/success-failure) |
+| Ledger FX without `customer_id` | `422` `customer_id_required` | Send vault `customer_id` on quote |
+| `entity_id` not linked to that customer | `403` `entity_not_linked_to_customer` | Use an entity owned by this `customer_id` |
+| Destination account not owned by that entity | `403` `account_not_linked_to_entity` | Use an account under the same entity |
+| Accept older ledger FX quote (no binding) | `409` `quote_missing_customer` | Request a new quote with `customer_id` |
+| Ledger FX source underfunded | `422` `insufficient_balance` | Fund source or lower amount; see `available` / `required` |
 
 ## Deprecated: inline `customer`
 

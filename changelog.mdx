@@ -1,0 +1,20 @@
+---
+title: "Changelog"
+---
+
+# Changelog
+
+Partner-visible API changes. Oldest entries are at the bottom when this page grows.
+
+## 14 December 2026
+
+**Removed**
+
+- Legacy `/api/v1/internal/partner/*` (including the old enrollment routes). These paths now return 404. Use `/api/v1/partner/*`.
+
+**Changed**
+
+- Ledger FX orders (`payment_method.entity_id` / `account_id`, EUR/USD/GBP ↔ USDC) now require `customer_id` on quote. Errors: 422 `customer_id_required`; 403 `entity_not_linked_to_customer`; 403 `account_not_linked_to_entity`; 409 `quote_missing_customer` on accept of an older ledger FX quote (request a new quote).
+- Ledger FX quote and accept check the source balance first: 422 `insufficient_balance` with `available`, `amount`, `currency`, `required`.
+- Ledger FX narration is now `FX conversion {FROM} to {TO}`.
+- Book-transfer confirm accepts optional `narration`; when omitted, the default `Transfer between own accounts, {source} to {destination}` is used and `data.warnings` is returned. `narration` becomes required on **13 January 2027**.

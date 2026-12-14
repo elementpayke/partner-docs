@@ -42,7 +42,7 @@ If banking routes are called before `ready`, expect **409** with `data` such as 
     `POST …/book-transfers/preview` with `to_account_id` + `amount` → `preview_token`
   </Step>
   <Step title="Confirm">
-    `POST …/book-transfers` with `preview_token` + `idempotency_key` (tokens expire quickly; use a fresh preview)
+    `POST …/book-transfers` with `preview_token` + `idempotency_key` and optional `narration` (tokens expire quickly; use a fresh preview)
   </Step>
   <Step title="Re-list balances">
     `GET …/accounts` on both sides to confirm balances moved
@@ -114,11 +114,75 @@ curl -sS -X POST "$BASE/partner/customers/$FROM_CUSTOMER/accounts/$ACCOUNT_ID/bo
   -H "Content-Type: application/json" \
   -d '{
     "preview_token": "<from preview response>",
-    "idempotency_key": "book-2026-08-23-001"
+    "idempotency_key": "book-2026-08-23-001",
+    "narration": "Monthly treasury rebalance"
   }' | jq '.'
 ```
 
-Reuse the same `idempotency_key` on retries after network errors. Confirm success typically includes `status: completed` (or submitted), `id`, amounts, `customer_id`, and fee status `final`.
+Reuse the same `idempotency_key` on retries after network errors. Confirm success typically includes `status: completed` (or submitted), `id`, amounts, `customer_id`, fee status `final`, and always `warnings` (tolerate unknown response fields).
+
+### Confirm success — with narration
+
+```json
+{
+  "status": "success",
+  "message": "Book transfer submitted",
+  "data": {
+    "id": "01KYPXBOOKTRANSFER0000000001",
+    "status": "completed",
+    "from_account_id": 21,
+    "to_account_id": 31,
+    "currency": "EUR",
+    "amount": "10.50",
+    "fee": "0.00",
+    "receive_amount": "10.50",
+    "fee_status": "final",
+    "created_at": "2026-07-30T12:00:00+00:00",
+    "warnings": []
+  }
+}
+```
+
+### Confirm success — narration omitted
+
+When `narration` is omitted or blank after trim, the API uses a default description and returns a warning. Today the warning string still says the cutoff will be announced; **`narration` becomes required on 13 January 2027**.
+
+```json
+{
+  "status": "success",
+  "message": "Book transfer submitted",
+  "data": {
+    "id": "01KYPXBOOKTRANSFER0000000001",
+    "status": "completed",
+    "from_account_id": 21,
+    "to_account_id": 31,
+    "currency": "EUR",
+    "amount": "10.50",
+    "fee": "0.00",
+    "receive_amount": "10.50",
+    "fee_status": "final",
+    "created_at": "2026-07-30T12:00:00+00:00",
+    "warnings": [
+      "narration was not provided; a default description was used. narration will be required after a cutoff date to be announced."
+    ]
+  }
+}
+```
+
+## Narration
+
+Optional on confirm until **13 January 2027**; required from that date (confirm without narration then returns **422**).
+
+| Rule | Detail |
+|------|--------|
+| Length | 1–128 characters after trimming and removing control characters |
+| Rejected | Only an internal id (digits, a UUID, or a prefixed id such as `pcus_…`) → **422** `narration_invalid` |
+| Omitted or blank | Default description: `Transfer between own accounts, {source} to {destination}` |
+| `data.warnings` | Always present. `[]` when a valid `narration` was sent; otherwise includes the missing-narration warning above. Idempotent replays return the same `warnings` |
+
+Destination payment details show the **destination** holder's name.
+
+Advise clients to tolerate unknown response fields such as `warnings`.
 
 ## Business rules
 
@@ -138,6 +202,7 @@ The same operations exist under `/partner/entities/{entity_id}/accounts/.../book
 |-----------|---------|--------|
 | Banking gate not ready | `409` + `banking_profile_incomplete` | Poll `deposit_account` |
 | Insufficient balance (`amount` > `available`) | `422` + `available` / `amount` / `currency` | Lower amount or fund source account |
+| Invalid narration | `422` `narration_invalid` | Send 1–128 characters of descriptive text |
 | Preview token expired / wrong account | `4xx` | Re-preview on the same source `account_id` |
 | Unknown / other-tenant destination | `404` / `4xx` | Use `to_account_id` returned to this API key |
 
