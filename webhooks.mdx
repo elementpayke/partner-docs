@@ -126,9 +126,138 @@ Parse `X-Webhook-Signature`:
 t=1710000000,v1=<base64_hmac>
 ```
 
-1. Reject if `t` is older than **5 minutes** (replay protection).
+1. Reject if `t` is more than **5 minutes** away from your server's clock, in either direction (replay protection).
 2. Compute HMAC-SHA256 over `{t}.{raw_body}` using your `webhook_secret`.
-3. Compare constant-time to `v1`.
+3. Base64-decode `v1` and compare it to the HMAC in constant time.
+
+Verify the signature **before** you parse or act on the body, and reject the request with `401` if it fails.
+
+<Warning>
+Common mistakes that let forged or replayed webhooks through, or crash your endpoint:
+
+- **Signing parsed JSON.** `{raw_body}` means the exact bytes you received. Re-serializing (for example `JSON.stringify(req.body)`) changes spacing and key order, so valid webhooks fail.
+- **Comparing with `==`.** A normal string comparison leaks timing information. Use `crypto.timingSafeEqual` (Node) or `hmac.compare_digest` (Python).
+- **Calling `timingSafeEqual` on buffers of different lengths.** Node throws, so a malformed header becomes a `500` instead of a `401`. Check the length first, as below.
+- **Checking only old timestamps.** Also reject timestamps far in the future.
+</Warning>
+
+<CodeGroup>
+
+```javascript Node.js (Express)
+const crypto = require("crypto");
+const express = require("express");
+
+const TOLERANCE_SECONDS = 300; // 5 minutes
+
+function verifyElementPayWebhook(rawBody, signatureHeader, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
+  // express.raw leaves req.body as {} when the Content-Type does not match.
+  if (!Buffer.isBuffer(rawBody) || typeof signatureHeader !== "string") return false;
+
+  let timestamp = null;
+  const signatures = [];
+  for (const part of signatureHeader.split(",")) {
+    const [key, ...rest] = part.trim().split("=");
+    const value = rest.join("="); // base64 values can end in "="
+    if (key === "t") timestamp = value;
+    if (key === "v1" && value) signatures.push(value);
+  }
+
+  if (!/^\d+$/.test(timestamp ?? "") || signatures.length === 0) return false;
+  if (Math.abs(nowSeconds - Number(timestamp)) > TOLERANCE_SECONDS) return false;
+
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(`${timestamp}.`)
+    .update(rawBody)
+    .digest();
+
+  return signatures.some((sig) => {
+    const received = Buffer.from(sig, "base64");
+    // timingSafeEqual throws if lengths differ, so check first.
+    return received.length === expected.length && crypto.timingSafeEqual(received, expected);
+  });
+}
+
+const app = express();
+
+// express.raw keeps the exact bytes; do not use express.json() on this route.
+app.post("/webhooks/elementpay", express.raw({ type: "application/json" }), (req, res) => {
+  const ok = verifyElementPayWebhook(req.body, req.get("X-Webhook-Signature"), process.env.ELEMENTPAY_WEBHOOK_SECRET);
+  if (!ok) return res.sendStatus(401);
+
+  const event = JSON.parse(req.body.toString("utf8"));
+  // Deduplicate on req.get("X-Webhook-Id"), then queue the work.
+  res.sendStatus(200);
+});
+```
+
+```python Python (FastAPI)
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import os
+import time
+
+from fastapi import FastAPI, Request, Response
+
+TOLERANCE_SECONDS = 300  # 5 minutes
+
+
+def verify_elementpay_webhook(raw_body: bytes, signature_header: str | None, secret: str, now: int | None = None) -> bool:
+    if not signature_header:
+        return False
+
+    timestamp = None
+    signatures = []
+    for part in signature_header.split(","):
+        key, _, value = part.strip().partition("=")
+        if key == "t":
+            timestamp = value
+        elif key == "v1" and value:
+            signatures.append(value)
+
+    if not timestamp or not timestamp.isdigit() or not signatures:
+        return False
+    now = int(time.time()) if now is None else now
+    if abs(now - int(timestamp)) > TOLERANCE_SECONDS:
+        return False
+
+    expected = hmac.new(secret.encode(), timestamp.encode() + b"." + raw_body, hashlib.sha256).digest()
+
+    for sig in signatures:
+        try:
+            received = base64.b64decode(sig, validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        if hmac.compare_digest(received, expected):
+            return True
+    return False
+
+
+app = FastAPI()
+
+
+@app.post("/webhooks/elementpay")
+async def elementpay_webhook(request: Request) -> Response:
+    raw_body = await request.body()  # exact bytes, before JSON parsing
+    ok = verify_elementpay_webhook(
+        raw_body,
+        request.headers.get("X-Webhook-Signature"),
+        os.environ["ELEMENTPAY_WEBHOOK_SECRET"],
+    )
+    if not ok:
+        return Response(status_code=401)
+
+    event = json.loads(raw_body)
+    # Deduplicate on request.headers["X-Webhook-Id"], then queue the work.
+    return Response(status_code=200)
+```
+
+</CodeGroup>
+
+Both functions accept more than one `v1` value in the header, so they keep working if signatures for more than one secret are ever sent together.
 
 ## Idempotency
 
