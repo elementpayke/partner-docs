@@ -163,7 +163,7 @@ OnRamp: read **`data.accepted.payment_instructions`** (when present) for what th
 
 ## Hosted pay-in (CI, CM, ZA OnRamp)
 
-**`redirect_url`** is **required** on quote for **CI** and **ZA** OnRamp, and for **CM XAF mobile money** (`http://` or `https://` — where the customer lands after a hosted checkout). Yellow Card requires this URL for Cameroon XAF channel selection; omitting it can produce an upstream ‘No active channel found’ error. Missing value may return **422** (`data.field`: `redirect_url`) on corridors where Element Pay pre-validates it, or an upstream quote error otherwise.
+**`redirect_url`** is **required** on quote for **CI** and **ZA** OnRamp, and for **CM XAF mobile money** (`http://` or `https://` — where the customer lands after a hosted checkout). This URL is required to select the appropriate Cameroon XAF channel; without it, the quote may fail with a channel availability error. Missing value may return **422** (`data.field`: `redirect_url`) on corridors where Element Pay pre-validates it, or an upstream quote error otherwise.
 
 After **accept**, branch on **`data.accepted.payment_instructions`**:
 
