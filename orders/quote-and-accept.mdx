@@ -161,9 +161,11 @@ If **Signed accepts** is enabled on your API key in Console, see [Customer-signe
 
 OnRamp: read **`data.accepted.payment_instructions`** (when present) for what the customer must do on the fiat rail — e.g. momo STK, bank transfer details, or **`payment_link`** for hosted pay-in (CI/ZA). OffRamp live: look for **`type`: `crypto_deposit`** in the same object for where to send stablecoin.
 
-## Hosted pay-in (CI, ZA OnRamp)
+<a id="hosted-pay-in-ci-za-onramp" />
 
-**`redirect_url`** is **required** on quote for **CI** and **ZA** OnRamp (`http://` or `https://` — where the customer lands after a hosted checkout). Missing value → **422** (`data.field`: `redirect_url`).
+## Hosted pay-in (CI, CM, ZA OnRamp)
+
+**`redirect_url`** is **required** on quote for **CI** and **ZA** OnRamp, and for **CM XAF mobile money** (`http://` or `https://` — where the customer lands after a hosted checkout). This URL is required to select the appropriate Cameroon XAF channel; without it, the quote may fail with a channel availability error. Missing value may return **422** (`data.field`: `redirect_url`) on corridors where Element Pay pre-validates it, or an upstream quote error otherwise.
 
 After **accept**, branch on **`data.accepted.payment_instructions`**:
 
@@ -174,7 +176,7 @@ After **accept**, branch on **`data.accepted.payment_instructions`**:
 
 On **CI**, **Orange** commonly returns a **`payment_link`** (instructions `type` may still be `bank` on the payload). **Wave**, **Moov**, and **MTN** typically return **momo-only** instructions. Operator matrix and curls: [Côte d’Ivoire](/corridors/cote-divoire).
 
-`GET /partner/order-requirements?country=CI&currency=XOF&order_type=OnRamp` (and ZA when OnRamp is enabled on your key) lists required fields including `redirect_url`.
+`GET /partner/order-requirements?country=CI&currency=XOF&order_type=OnRamp` (and ZA when OnRamp is enabled on your key) lists required fields including `redirect_url`. Check Cameroon XAF requirements with this endpoint for your API key; include `redirect_url` for CM/XAF mobile money.
 
 ```bash
 curl -sS -X POST "$BASE/partner/orders/quote" \
@@ -192,7 +194,7 @@ curl -sS -X POST "$BASE/partner/orders/quote" \
   }'
 ```
 
-Missing or invalid `redirect_url` returns **422** with `data.field: redirect_url`.
+An invalid `redirect_url` format is not guaranteed to return a local **422**; the request may reach the upstream provider and fail there. A missing `redirect_url` may return **422** with `data.field: redirect_url` on corridors that pre-validate it. For **CM XAF mobile money**, a missing URL may instead produce an upstream quote error (observed as **HTTP 400**). See [Hosted pay-in](#hosted-pay-in-ci-za-onramp) for when to include this field.
 
 ## Request checklist
 
@@ -207,7 +209,7 @@ Missing or invalid `redirect_url` returns **422** with `data.field: redirect_url
 | `payment_method.phone_number` | E.164 MSISDN for corridor (CI: `+225` + 10 digits) | payout MSISDN (same rules) |
 | `payment_method.network_id` | from catalog | from catalog (same `order_type`) |
 | `wallet_address` | **required** (receive crypto) | omit |
-| `redirect_url` | **required** for **CI** and **ZA** OnRamp; optional elsewhere | omit |
+| `redirect_url` | **required** for **CI** and **ZA** OnRamp, and **CM XAF mobile money**; optional elsewhere | omit |
 | `refund_address` | omit | **required** (OffRamp) |
 
 Field hints per corridor: `GET /partner/order-requirements`. Copy-paste payloads: [Sandbox test payloads](/sandbox/test-payloads).
