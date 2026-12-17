@@ -194,7 +194,7 @@ curl -sS -X POST "$BASE/partner/orders/quote" \
   }'
 ```
 
-Missing or invalid `redirect_url` returns **422** with `data.field: redirect_url`.
+An invalid `redirect_url` format is not guaranteed to return a local **422**; the request may reach the upstream provider and fail there. A missing `redirect_url` may return **422** with `data.field: redirect_url` on corridors that pre-validate it. For **CM XAF mobile money**, a missing URL may instead produce an upstream quote error (observed as **HTTP 400**). See [Hosted pay-in](#hosted-pay-in-ci-za-onramp) for when to include this field.
 
 ## Request checklist
 
